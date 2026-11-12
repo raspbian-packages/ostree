@@ -1,9 +1,30 @@
-ostree (2026.4-1+rpi1) forky-staging; urgency=medium
+ostree (2026.6-1+rpi1) forky-staging; urgency=medium
 
   [changes brought forward from 2020.8-2+rpi1 by Peter Michael Green <plugwash@raspbian.org> at Tue, 15 Dec 2020 11:54:45 +0000]
   * Disable testsuite.
 
- -- Raspbian forward porter <root@raspbian.org>  Tue, 08 Sep 2026 04:50:59 +0000
+ -- Raspbian forward porter <root@raspbian.org>  Thu, 12 Nov 2026 13:46:54 +0000
+
+ostree (2026.6-1) unstable; urgency=medium
+
+  * New upstream release
+    - Prevent symlink traversal if applying a malicious union-mode checkout
+      (GHSA-7pq7-3pmj-9wp6; not believed to be exploitable via Flatpak which
+      does not use layered union checkouts; also not believed to be
+      relevant to OS deployments such as bootc and "plain ostree", because
+      applying a malicious OS update would be a vulnerabilty anyway)
+    - Prevent deletion outside deployment root via crafted whiteouts
+      (GHSA-cp2j-qv7x-wcw4; same mitigations as above)
+  * d/p/static-delta-validate-bspatch-payload-offset-and-length.patch:
+    Drop patch that was applied upstream
+  * d/control: Remove Build-Depends-Indep: libglib2.0-doc.
+    GLib documentation is no longer built with gtk-doc, so it doesn't
+    provide link-rewriting for cross-references.
+  * d/salsa-ci.yml: Exercise arm64 cross-compilation
+  * d/salsa-ci.yml: Exercise nocheck and nodoc builds
+  * d/ostree-boot.lintian-overrides: Silence a false positive
+
+ -- Simon McVittie <smcv@debian.org>  Sun, 01 Nov 2026 17:32:24 +0000
 
 ostree (2026.4-1) unstable; urgency=medium
 

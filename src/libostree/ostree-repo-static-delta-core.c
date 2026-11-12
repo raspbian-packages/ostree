@@ -30,6 +30,84 @@
 #include <gio/gunixinputstream.h>
 #include <gio/gunixoutputstream.h>
 
+#define SHA256_B64_LEN 43
+#define STATIC_DELTA_FANOUT_LEN 2
+#define STATIC_DELTA_BASENAME_LEN (SHA256_B64_LEN - STATIC_DELTA_FANOUT_LEN)
+
+/* Decode an on-disk SHA-256 checksum encoded as RFC 4648 Base64, with '/'
+ * replaced by '_' and trailing '=' padding omitted. Do not alter @buf unless
+ * every check succeeds. */
+static gboolean
+decode_modified_base64_sha256 (const char *checksum, guint8 *buf)
+{
+  char base64[SHA256_B64_LEN + 2];
+  char canonical[SHA256_B64_LEN + 1];
+  guchar *decoded;
+  gsize decoded_len;
+
+  if (strlen (checksum) != SHA256_B64_LEN)
+    return FALSE;
+
+  for (guint i = 0; i < SHA256_B64_LEN; i++)
+    {
+      const char c = checksum[i];
+
+      if (!(g_ascii_isalnum (c) || c == '+' || c == '_'))
+        return FALSE;
+      base64[i] = c == '_' ? '/' : c;
+    }
+  base64[SHA256_B64_LEN] = '=';
+  base64[SHA256_B64_LEN + 1] = '\0';
+
+  decoded = g_base64_decode_inplace (base64, &decoded_len);
+  g_assert (decoded == (guchar *)base64);
+  if (decoded_len != OSTREE_SHA256_DIGEST_LEN)
+    return FALSE;
+
+  ostree_checksum_b64_inplace_from_bytes (decoded, canonical);
+  /* Reject alternate encodings with nonzero unused Base64 bits. */
+  if (memcmp (checksum, canonical, SHA256_B64_LEN) != 0)
+    return FALSE;
+
+  memcpy (buf, decoded, OSTREE_SHA256_DIGEST_LEN);
+  return TRUE;
+}
+
+/* Parse a static delta directory split at the two-character fanout. */
+static gboolean
+parse_static_delta_basename (const char *fanout, const char *basename, guint8 *out_from,
+                             guint8 *out_to)
+{
+  g_autoptr (GString) checksum = g_string_new (fanout);
+  const char *separator;
+
+  if (strlen (fanout) != STATIC_DELTA_FANOUT_LEN)
+    return FALSE;
+
+  separator = strchr (basename, '-');
+  if (separator != NULL)
+    {
+      if (out_from == NULL)
+        return FALSE;
+
+      g_string_append_len (checksum, basename, separator - basename);
+      if (!decode_modified_base64_sha256 (checksum->str, out_from))
+        return FALSE;
+
+      g_string_assign (checksum, separator + 1);
+      if (!decode_modified_base64_sha256 (checksum->str, out_to))
+        return FALSE;
+    }
+  else
+    {
+      g_string_append (checksum, basename);
+      if (!decode_modified_base64_sha256 (checksum->str, out_to))
+        return FALSE;
+    }
+
+  return TRUE;
+}
+
 gboolean
 _ostree_static_delta_parse_checksum_array (GVariant *array, guint8 **out_checksums_array,
                                            guint *out_n_checksums, GError **error)
@@ -137,22 +215,23 @@ ostree_repo_list_static_delta_names (OstreeRepo *self, GPtrArray **out_deltas,
           if (errno == ENOENT)
             continue;
 
-          g_autofree char *buf = g_strconcat (name1, name2, NULL);
-          GString *out = g_string_new ("");
           char checksum[OSTREE_SHA256_STRING_LEN + 1];
-          guchar csum[OSTREE_SHA256_DIGEST_LEN];
-          const char *dash = strchr (buf, '-');
+          guchar csum_from[OSTREE_SHA256_DIGEST_LEN];
+          guchar csum_to[OSTREE_SHA256_DIGEST_LEN];
+          const gboolean has_from = strchr (name2, '-') != NULL;
 
-          ostree_checksum_b64_inplace_to_bytes (buf, csum);
-          ostree_checksum_inplace_from_bytes (csum, checksum);
-          g_string_append (out, checksum);
-          if (dash)
+          if (!parse_static_delta_basename (name1, name2, has_from ? csum_from : NULL, csum_to))
+            continue;
+
+          GString *out = g_string_new ("");
+          if (has_from)
             {
-              g_string_append_c (out, '-');
-              ostree_checksum_b64_inplace_to_bytes (dash + 1, csum);
-              ostree_checksum_inplace_from_bytes (csum, checksum);
+              ostree_checksum_inplace_from_bytes (csum_from, checksum);
               g_string_append (out, checksum);
+              g_string_append_c (out, '-');
             }
+          ostree_checksum_inplace_from_bytes (csum_to, checksum);
+          g_string_append (out, checksum);
 
           g_ptr_array_add (ret_deltas, g_string_free (out, FALSE));
         }
@@ -207,7 +286,7 @@ ostree_repo_list_static_delta_indexes (OstreeRepo *self, GPtrArray **out_indexes
         break;
       if (dent->d_type != DT_DIR)
         continue;
-      if (strlen (dent->d_name) != 2)
+      if (strlen (dent->d_name) != STATIC_DELTA_FANOUT_LEN)
         continue;
 
       if (!glnx_dirfd_iterator_init_at (dfd_iter.fd, dent->d_name, FALSE, &sub_dfd_iter, error))
@@ -228,17 +307,17 @@ ostree_repo_list_static_delta_indexes (OstreeRepo *self, GPtrArray **out_indexes
           const char *name1 = dent->d_name;
           const char *name2 = sub_dent->d_name;
 
-          /* base64 len is 43, but 2 chars are in the parent dir name */
-          if (strlen (name2) != 41 + strlen (".index") || !g_str_has_suffix (name2, ".index"))
+          if (strlen (name2) != STATIC_DELTA_BASENAME_LEN + strlen (".index")
+              || !g_str_has_suffix (name2, ".index"))
             continue;
-
-          g_autoptr (GString) out = g_string_new (name1);
-          g_string_append_len (out, name2, 41);
 
           char checksum[OSTREE_SHA256_STRING_LEN + 1];
           guchar csum[OSTREE_SHA256_DIGEST_LEN];
 
-          ostree_checksum_b64_inplace_to_bytes (out->str, csum);
+          g_autofree char *basename = g_strndup (name2, STATIC_DELTA_BASENAME_LEN);
+          if (!parse_static_delta_basename (name1, basename, NULL, csum))
+            continue;
+
           ostree_checksum_inplace_from_bytes (csum, checksum);
 
           g_ptr_array_add (ret_indexes, g_strdup (checksum));
@@ -302,7 +381,7 @@ _ostree_repo_static_delta_is_signed (OstreeRepo *self, int fd, GPtrArray **out_v
   if (out_value)
     *out_value = NULL;
 
-  if (!ot_variant_read_fd (fd, 0, (GVariantType *)OSTREE_STATIC_DELTA_SIGNED_FORMAT, TRUE, &delta,
+  if (!ot_variant_read_fd (fd, 0, (GVariantType *)OSTREE_STATIC_DELTA_SIGNED_FORMAT, FALSE, &delta,
                            error))
     return FALSE;
 
@@ -335,10 +414,13 @@ _ostree_repo_static_delta_is_signed (OstreeRepo *self, int fd, GPtrArray **out_v
       g_variant_unref (item);
     }
 
-  if (out_value && ret)
+  if (!ret)
+    return glnx_throw (error, "no signatures in static-delta");
+
+  if (out_value)
     ot_transfer_out_value (out_value, &signatures);
 
-  return ret;
+  return TRUE;
 }
 
 static gboolean
@@ -347,7 +429,7 @@ _ostree_repo_static_delta_verify_signature (OstreeRepo *self, int fd, OstreeSign
 {
   g_autoptr (GVariant) delta = NULL;
 
-  if (!ot_variant_read_fd (fd, 0, (GVariantType *)OSTREE_STATIC_DELTA_SIGNED_FORMAT, TRUE, &delta,
+  if (!ot_variant_read_fd (fd, 0, (GVariantType *)OSTREE_STATIC_DELTA_SIGNED_FORMAT, FALSE, &delta,
                            error))
     return FALSE;
 
@@ -454,7 +536,7 @@ ostree_repo_static_delta_execute_offline_with_signature (OstreeRepo *self, GFile
         }
 
       g_autoptr (GVariant) delta = NULL;
-      if (!ot_variant_read_fd (meta_fd, 0, (GVariantType *)OSTREE_STATIC_DELTA_SIGNED_FORMAT, TRUE,
+      if (!ot_variant_read_fd (meta_fd, 0, (GVariantType *)OSTREE_STATIC_DELTA_SIGNED_FORMAT, FALSE,
                                &delta, error))
         return FALSE;
 
@@ -666,6 +748,8 @@ _ostree_static_delta_part_open (GInputStream *part_in, GBytes *inline_part_bytes
     /* First byte is compression type */
     if (!g_input_stream_read_all (source_in, buf, sizeof (buf), &bytes_read, cancellable, error))
       return glnx_prefix_error (error, "Reading initial compression flag byte");
+    if (bytes_read != sizeof (buf))
+      return glnx_throw (error, "Empty static delta part");
     comptype = buf[0];
   }
 
@@ -972,7 +1056,7 @@ _ostree_repo_static_delta_dump (OstreeRepo *self, const char *delta_id, GCancell
   if (is_signed)
     {
       if (!ot_variant_read_fd (superblock_fd, 0, (GVariantType *)OSTREE_STATIC_DELTA_SIGNED_FORMAT,
-                               TRUE, &delta, error))
+                               FALSE, &delta, error))
         return FALSE;
 
       g_autoptr (GVariant) child = g_variant_get_child_value (delta, 1);
@@ -983,7 +1067,7 @@ _ostree_repo_static_delta_dump (OstreeRepo *self, const char *delta_id, GCancell
   else
     {
       if (!ot_variant_read_fd (superblock_fd, 0,
-                               (GVariantType *)OSTREE_STATIC_DELTA_SUPERBLOCK_FORMAT, TRUE,
+                               (GVariantType *)OSTREE_STATIC_DELTA_SUPERBLOCK_FORMAT, FALSE,
                                &delta_superblock, error))
         return FALSE;
     }
@@ -1070,7 +1154,10 @@ _ostree_repo_static_delta_dump (OstreeRepo *self, const char *delta_id, GCancell
       g_autoptr (GVariant) checksum_v = NULL;
       char checksum[OSTREE_SHA256_STRING_LEN + 1];
       g_variant_get_child (fallback, i, "(y@aytt)", NULL, &checksum_v, &size, &usize);
-      ostree_checksum_inplace_from_bytes (ostree_checksum_bytes_peek (checksum_v), checksum);
+      const guchar *csum = ostree_checksum_bytes_peek_validate (checksum_v, error);
+      if (!csum)
+        return FALSE;
+      ostree_checksum_inplace_from_bytes (csum, checksum);
       size = maybe_swap_endian_u64 (swap_endian, size);
       usize = maybe_swap_endian_u64 (swap_endian, usize);
       g_print ("  %s\n", checksum);
