@@ -3222,7 +3222,10 @@ tests_get_byte_order_LDADD = $(GLIB_LIBS)
 tests_repo_finder_mount_SOURCES = tests/repo-finder-mount.c
 tests_repo_finder_mount_CFLAGS = $(common_tests_cflags)
 tests_repo_finder_mount_LDADD = $(common_tests_ldadd) libostreetest.la
-fuse_tests = tests/test-rofiles-fuse.sh
+fuse_tests = \
+	tests/test-delta-fuse.sh \
+	tests/test-rofiles-fuse.sh
+
 libsoup_tests = tests/test-remote-cookies.sh
 
 # These call into gjs scripts
@@ -9802,6 +9805,13 @@ tests/test-gpg-signed-commit.sh.log: tests/test-gpg-signed-commit.sh
 tests/test-admin-gpg.sh.log: tests/test-admin-gpg.sh
 	@p='tests/test-admin-gpg.sh'; \
 	b='tests/test-admin-gpg.sh'; \
+	$(am__check_pre) $(LOG_DRIVER) --test-name "$$f" \
+	--log-file $$b.log --trs-file $$b.trs \
+	$(am__common_driver_flags) $(AM_LOG_DRIVER_FLAGS) $(LOG_DRIVER_FLAGS) -- $(LOG_COMPILE) \
+	"$$tst" $(AM_TESTS_FD_REDIRECT)
+tests/test-delta-fuse.sh.log: tests/test-delta-fuse.sh
+	@p='tests/test-delta-fuse.sh'; \
+	b='tests/test-delta-fuse.sh'; \
 	$(am__check_pre) $(LOG_DRIVER) --test-name "$$f" \
 	--log-file $$b.log --trs-file $$b.trs \
 	$(am__common_driver_flags) $(AM_LOG_DRIVER_FLAGS) $(LOG_DRIVER_FLAGS) -- $(LOG_COMPILE) \
