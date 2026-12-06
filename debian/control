@@ -195,6 +195,7 @@ Depends:
  ostree,
  python3,
  python3-yaml,
+ xz-utils,
 Description: content-addressed filesystem for operating system binaries - tests
  libostree provides a library and tools for managing bootable, immutable,
  versioned filesystem trees. See the ostree package's description for
