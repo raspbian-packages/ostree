@@ -5356,8 +5356,9 @@ is specified, the results will be limited to those with an equal collection
 ID.</p>
 <p><span class="type">OstreeCollectionRefs</span> are guaranteed to be returned with their collection ID
 set to a non-<code class="literal">NULL</code> value; so no refs from <code class="literal">refs/heads</code> will be listed if no
-collection ID is configured for the repository
-(<a class="link" href="ostree-OstreeRepo.html#ostree-repo-get-collection-id" title="ostree_repo_get_collection_id ()"><code class="function">ostree_repo_get_collection_id()</code></a>).</p>
+valid collection ID is configured for the repository
+(<a class="link" href="ostree-OstreeRepo.html#ostree-repo-get-collection-id" title="ostree_repo_get_collection_id ()"><code class="function">ostree_repo_get_collection_id()</code></a>). Similarly, directories in <code class="literal">refs/mirrors</code>
+whose names are not valid collection IDs are ignored.</p>
 <p>If you want to exclude refs from <code class="literal">refs/remotes</code>, use
 <a class="link" href="ostree-OstreeRepo.html#OSTREE-REPO-LIST-REFS-EXT-EXCLUDE-REMOTES:CAPS"><code class="literal">OSTREE_REPO_LIST_REFS_EXT_EXCLUDE_REMOTES</code></a> in <em class="parameter"><code>flags</code></em>
 . Similarly use

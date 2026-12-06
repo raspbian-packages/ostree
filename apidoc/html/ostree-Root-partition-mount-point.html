@@ -938,8 +938,8 @@ The primary use case for this is to have e.g. /sysroot mounted
 read-only by default.</p>
 <p>If this function has been called, then when a function which requires
 writable access is invoked, libostree will automatically remount as writable
-any mount points on which it operates.  This currently is just <code class="literal">/sysroot</code> and
-<code class="literal">/boot</code>.</p>
+any mount points on which it operates.  This currently is just <code class="literal">/sysroot</code> and,
+if it is a separate filesystem, <code class="literal">/boot</code>.</p>
 <p>If you invoke this function, it must be before <a class="link" href="ostree-Root-partition-mount-point.html#ostree-sysroot-load" title="ostree_sysroot_load ()"><code class="function">ostree_sysroot_load()</code></a>; it may
 be invoked before or after <a class="link" href="ostree-Root-partition-mount-point.html#ostree-sysroot-initialize" title="ostree_sysroot_initialize ()"><code class="function">ostree_sysroot_initialize()</code></a>.</p>
 <p class="since">Since: 2020.1</p>
