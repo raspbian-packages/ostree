@@ -1,4 +1,4 @@
-ostree (2026.7-1) UNRELEASED; urgency=medium
+ostree (2026.7-1) unstable; urgency=medium
 
   * New upstream release
     - Fix verification of summary signature when using non-PGP-based
@@ -8,8 +8,12 @@ ostree (2026.7-1) UNRELEASED; urgency=medium
     - Fix a denial of service (assertion failure) triggerable by a
       compromised mirror or CDN endpoint
       (GHSA-67f3-qw4m-mv3w)
+  * d/control: ostree-tests Depends on xz-utils
+  * d/patches: Revert addition of test-delta-fuse.sh.
+    The direct_io option doesn't appear to be available in our build
+    of libfuse yet.
 
- -- Simon McVittie <smcv@debian.org>  Sun, 06 Dec 2026 18:45:45 +0000
+ -- Simon McVittie <smcv@debian.org>  Mon, 07 Dec 2026 11:17:50 +0000
 
 ostree (2026.6-1) unstable; urgency=medium
 
